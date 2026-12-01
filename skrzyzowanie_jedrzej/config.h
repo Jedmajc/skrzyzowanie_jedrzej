@@ -1,0 +1,49 @@
+#ifndef CONFIG_H
+#define CONFIG_H
+
+/* Liczba wlotow skrzyzowania [szt.] */
+#define DIRECTION_COUNT 4
+/* Liczba pasow na wlocie w wersji podstawowej [pasy] */
+#define LANES_PER_APPROACH 1
+
+/* Domyslny czas trwania fazy zielonej N-S [kroki] */
+#define DEFAULT_GREEN_NS_STEPS 5
+
+/* Domyslny czas trwania fazy zielonej E-W [kroki] */
+#define DEFAULT_GREEN_EW_STEPS 5
+
+/* Maksymalna liczba krokow symulacji [kroki] */
+#define DEFAULT_MAX_STEPS 50
+
+/* Maksymalna dlugosc linii w pliku scenariusza [znaki] */
+#define MAX_LINE_LENGTH 128
+
+/* Maksymalna dlugosc sciezki do pliku [znaki] */
+#define MAX_PATH_LENGTH 256
+
+/* Kierunki wlotow (kolejnosc indeksow w tablicach) */
+typedef enum {
+    DIR_NORTH = 0,
+    DIR_SOUTH = 1,
+    DIR_EAST = 2,
+    DIR_WEST = 3
+} Direction;
+
+/* Fazy sygnalizacji swietlnej */
+typedef enum {
+    PHASE_NS_GREEN = 0, /* Ruch Polnoc-Poludnie */
+    PHASE_NS_YELLOW = 1, /* Zmiana po N-S */
+    PHASE_EW_GREEN = 2, /* Ruch Wschod-Zachod */
+    PHASE_EW_YELLOW = 3  /* Zmiana po E-W */
+} TrafficPhase;
+
+/* Konfiguracja symulacji - latwa do modyfikacji z menu */
+typedef struct {
+    int green_ns_duration;              /* Czas zielonego dla N-S [kroki] */
+    int green_ew_duration;              /* Czas zielonego dla E-W [kroki] */
+    int yellow_duration;                /* Czas zoltego [kroki] */
+    int max_steps;                      /* Limit krokow symulacji [kroki] */
+    int lanes_count[DIRECTION_COUNT];   /* Liczba pasow na kazdym wlocie [pasy] */
+} SimConfig;
+
+#endif /* CONFIG_H */#pragma once
