@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="skrzyzowanie_jedrzej/skrzyzowanie_jedrzej.vcxproj" />
+  <Project Path="skrzyzowanie_jedrzej/skrzyzowanie_jedrzej.vcxproj" Id="0831bc5e-220c-4f22-9cd0-d751cc1c0766" />
 </Solution>

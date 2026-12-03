@@ -3,14 +3,21 @@
 
 /* Liczba wlotow skrzyzowania [szt.] */
 #define DIRECTION_COUNT 4
-/* Liczba pasow na wlocie w wersji podstawowej [pasy] */
-#define LANES_PER_APPROACH 1
+
+/* Maksymalna liczba pasow na jednym wlocie [pasy] - przygotowane pod pkt (e) */
+#define MAX_LANES_PER_APPROACH 4
+
+/* Domyslna liczba pasow na wlocie w wersji podstawowej [pasy] */
+#define DEFAULT_LANES_PER_APPROACH 1
 
 /* Domyslny czas trwania fazy zielonej N-S [kroki] */
 #define DEFAULT_GREEN_NS_STEPS 5
 
 /* Domyslny czas trwania fazy zielonej E-W [kroki] */
 #define DEFAULT_GREEN_EW_STEPS 5
+
+/* Domyslny czas trwania fazy zoltej / przejsciowej [kroki] (0 jesli brak) */
+#define DEFAULT_YELLOW_STEPS 1
 
 /* Maksymalna liczba krokow symulacji [kroki] */
 #define DEFAULT_MAX_STEPS 50
@@ -46,4 +53,4 @@ typedef struct {
     int lanes_count[DIRECTION_COUNT];   /* Liczba pasow na kazdym wlocie [pasy] */
 } SimConfig;
 
-#endif /* CONFIG_H */#pragma once
+#endif /* CONFIG_H */
