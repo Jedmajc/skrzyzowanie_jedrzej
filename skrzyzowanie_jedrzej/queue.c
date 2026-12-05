@@ -41,7 +41,7 @@ bool queue_enqueue(VehicleQueue* q, Vehicle v) {
 }
 
 bool queue_dequeue(VehicleQueue* q, Vehicle* out_vehicle) {
-	if (queue_is_empty) {
+	if (queue_is_empty(q)) {
 		return false;
 	}
 	QueueNode* temp = q->head;
@@ -62,7 +62,7 @@ bool queue_dequeue(VehicleQueue* q, Vehicle* out_vehicle) {
 	return true;
 }
 
-void clear_queue(VehicleQueue* q) {
+void queue_clear(VehicleQueue* q) {
 	while (!queue_is_empty(q)) {
 		queue_dequeue(q, NULL);
 	}

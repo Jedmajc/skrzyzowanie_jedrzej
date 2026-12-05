@@ -13,7 +13,7 @@ typedef struct {
 
 typedef struct QueueNode  {
     Vehicle vehicle;
-    QueueNode* next;
+    struct QueueNode* next;
 } QueueNode;
 
 /* Kolejka FIFO pojazdów (lista jednokierunkowa) */
@@ -59,7 +59,6 @@ typedef struct {
 typedef struct {
     int total_served;                   /* Laczna liczba obsluzonych pojazdow [pojazdy] */
     int total_spawned;                  /* Laczna liczba wygenerowanych pojazdow [pojazdy] */
-    int dropped_vehicles;               /* Odrzucone przez pelna kolejke [pojazdy] */
     /* MIEJSCE NA PRZYSZLOSC (pkt i): sum_wait_time, max_queue_len[], served_per_dir[] */
 } SimStats;
 
