@@ -28,6 +28,9 @@
 /* Maksymalna dlugosc sciezki do pliku [znaki] */
 #define MAX_PATH_LENGTH 256
 
+/* Bufor dla dynamicznego wyseitlania aut */
+#define CAR_LENGTH_BUFFOR 32
+
 /* Kierunki wlotow (kolejnosc indeksow w tablicach) */
 typedef enum {
     DIR_NORTH = 0,

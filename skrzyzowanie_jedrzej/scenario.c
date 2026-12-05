@@ -49,32 +49,30 @@ bool parse_direction_char(char c, Direction* out_dir) {
 
 /* Funkcja pomocnicza (static) do dodania zdarzenia z powiekszaniem tablicy przez realloc */
 static bool scenario_append_event(Scenario* sc, ScenarioEvent ev) {
-	int new_cap = INITIAL_SCENARIO_CAPACITY;
-    
 	if (sc->count == sc->capacity) {
+		int new_cap = INITIAL_SCENARIO_CAPACITY;
+
 		if (sc->capacity == 0) {
 			new_cap = INITIAL_SCENARIO_CAPACITY;
 		}
 		else {
 			new_cap = sc->capacity * 2;
 		}
+		ScenarioEvent* temp = realloc(sc->events, new_cap * sizeof(ScenarioEvent));
 
+		if (temp == NULL) {
+			return false;
+		}
+
+		sc->events = temp;
+		sc->capacity = new_cap;
 	}
-	ScenarioEvent* temp = realloc(sc->events, new_cap * sizeof(ScenarioEvent));
 
-	if (temp == NULL) {
-		return false;
-	}
-
-	sc->events = temp;
-	sc->capacity = new_cap;
 
 	sc->events[sc->count] = ev;
 	sc->count++;
 
 	return true;
-
-    return false;
 }
 
 bool scenario_load_from_file(Scenario* sc, const char* filepath, char* err_buf, size_t err_size) {

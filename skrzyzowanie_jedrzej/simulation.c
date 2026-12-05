@@ -15,19 +15,6 @@ void config_set_defaults(SimConfig* cfg) {
 	}
 }
 
-void sim_init(Simulation* sim) {
-	config_set_defaults(&sim->config);
-	for (int d = 0; d < DIRECTION_COUNT; d++) {
-		Approach* appr = &sim->approaches[d];
-		appr->lanes = NULL;
-		appr->lane_count = 0;
-	}
-
-	sim_reset_state(sim);
-	scenario_init(&sim->scenario);
-
-}
-
 void sim_reset_state(Simulation* sim) {
 	sim->current_step = 0;
 	sim->next_vehicle_id = 1;
@@ -38,6 +25,7 @@ void sim_reset_state(Simulation* sim) {
 	sim->lights.steps_in_current_phase = 0;
 
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		sim->stats.max_queue_len[d] = 0;
 		Approach* appr = &sim->approaches[d];
 		for (int l = 0;l < appr->lane_count;l++) {
 			queue_clear(&appr->lanes[l].queue);
@@ -52,6 +40,19 @@ void sim_reset_state(Simulation* sim) {
 			}
 		}
 	}
+}
+
+void sim_init(Simulation* sim) {
+	config_set_defaults(&sim->config);
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		Approach* appr = &sim->approaches[d];
+		appr->lanes = NULL;
+		appr->lane_count = 0;
+	}
+
+	sim_reset_state(sim);
+	scenario_init(&sim->scenario);
+
 }
 
 void sim_cleanup(Simulation* sim) {
@@ -76,6 +77,18 @@ bool sim_can_direction_pass(const TrafficLights* lights, Direction dir) {
 	}
 	else {
 		return false;
+	}
+}
+
+static void sim_update_max_queues(Simulation* sim) {
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		int current_len = 0;
+		for (int l = 0; l < sim->approaches[d].lane_count; l++) {
+			current_len += sim->approaches[d].lanes[l].queue.count;
+		}
+		if (current_len > sim->stats.max_queue_len[d]) {
+			sim->stats.max_queue_len[d] = current_len;
+		}
 	}
 }
 
@@ -159,9 +172,9 @@ static void sim_update_lights(Simulation* sim) {
 }
 
 void sim_step(Simulation* sim) {
-	/* Kolejnosc w jednym kroku czasowym: */
 	sim_spawn_from_scenario(sim);
 	sim_process_traffic(sim);
+	sim_update_max_queues(sim);
 	sim_update_lights(sim);
 	sim->current_step++;
 }

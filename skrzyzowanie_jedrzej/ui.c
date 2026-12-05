@@ -20,11 +20,18 @@
 #define INPUT_BUF_SIZE 64
 #define ERR_BUF_SIZE   128
 
+/* Maksymalna liczba aut wyswietlanych w jednej kolejce */
+#define MAX_VISIBLE_CARS 10
+/* Szerokosc jednego auta w konsoli (w znakach) */
+#define MAX_CAR_SLOT_WIDTH 10
+
 /* Wymiary okien w widoku symulacji [znaki] */
-#define MAP_WIN_HEIGHT 18
-#define MAP_WIN_WIDTH  48
-#define INFO_WIN_HEIGHT 18
+#define MAP_WIN_HEIGHT (MAX_VISIBLE_CARS * 2 + 7)
+#define MAP_WIN_WIDTH  (MAX_VISIBLE_CARS * MAX_CAR_SLOT_WIDTH + 7)
+#define INFO_WIN_HEIGHT 20
 #define INFO_WIN_WIDTH  30
+
+
 
 bool ui_init(void) {
 
@@ -134,28 +141,81 @@ static int ui_count_approach_vehicles(const Approach* appr) {
     return sum;
 }
 
+static void ui_draw_approach_cars(WINDOW* win, const Approach* appr, Direction dir, int cy, int cx) {
+    const QueueNode* node = appr->lanes[0].queue.head;
+    int i = 0;
+    int cur_x;
+    if (appr->dir == DIR_EAST) {
+        cur_x = cx + 7;
+    }
+    else {
+        cur_x = cx - 6;
+    }
+
+    while (node != NULL && i < MAX_VISIBLE_CARS) {
+        char buf[CAR_LENGTH_BUFFOR];
+        int id = node->vehicle.id;
+        int step = node->vehicle.arrival_step;
+        int len = snprintf(buf, sizeof(buf), "%d:%d", node->vehicle.id, node->vehicle.arrival_step);
+
+        int y = cy;
+        int x = cx;
+
+        switch (appr->dir) {
+        case DIR_NORTH:
+            y = cy - 2 - i;
+            x = cx - (len/2);
+            break;
+        case DIR_SOUTH:
+            y = cy + 2 + i;
+            x = cx - (len / 2);
+            break;
+        case DIR_WEST:
+            y = cy;
+            cur_x -= len;
+            x = cur_x;
+            cur_x -= 1;
+            break;
+        case DIR_EAST:
+            y = cy;
+            x = cur_x;
+            cur_x += len + 1;
+            break;
+        }
+
+        if (y < 1 || y >= MAP_WIN_HEIGHT - 1 || x < 1 || x + len >= MAP_WIN_WIDTH - 1) {
+            break;
+        }
+
+        mvwprintw(win, y, x, "%s", buf);
+        node = node->next;
+        i++;
+    }
+}
+
 /* Funkcja pomocnicza: rysuje samo skrzyzowanie w lewym oknie */
 static void ui_draw_map_window(WINDOW* win, const Simulation* sim) {
     werase(win);
     box(win, 0, 0);
     mvwprintw(win, 0, 2, " SKRZYZOWANIE ");
 
-    for (int y = 5; y <= 12; y++) {
-        mvwprintw(win, y, 22, "|");
-    }
-    mvwprintw(win, 8, 12, "----------+----------");
+    int cy = MAP_WIN_HEIGHT / 2;
+    int cx = MAP_WIN_WIDTH / 2;
 
-    const int pos_y[DIRECTION_COUNT] = { 3, 14,  8,  8 };
-    const int pos_x[DIRECTION_COUNT] = { 18, 18, 35,  2 };
-    const char labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
+    mvwprintw(win, cy, cx, "+");
+
+    const int light_y[DIRECTION_COUNT] = { cy - 1, cy + 1, cy, cy };
+    const int light_x[DIRECTION_COUNT] = { cx - 1, cx - 1, cx + 3, cx - 5 };
+    const char* labels[DIRECTION_COUNT] = { "[N]", "[S]", "[E]", "[W]" };
 
     for (int d = 0; d < DIRECTION_COUNT; d++) {
         int color = ui_get_light_color_pair(&sim->lights, (Direction)d);
-        int cars = ui_count_approach_vehicles(&sim->approaches[d]);
 
-        wattron(win, COLOR_PAIR(color) | A_BOLD);
-        mvwprintw(win, pos_y[d], pos_x[d], "%c: [%2d]", labels[d], cars);
-        wattroff(win, COLOR_PAIR(color) | A_BOLD);
+        wattron(win, COLOR_PAIR(color));
+        mvwprintw(win, light_y[d], light_x[d], "%s", labels[d]);
+        wattroff(win, COLOR_PAIR(color));
+
+        ui_draw_approach_cars(win, &sim->approaches[d], (Direction)d, cy, cx);
     }
 
     wrefresh(win);
@@ -167,7 +227,7 @@ static void ui_draw_info_window(WINDOW* win, const Simulation* sim) {
 
     werase(win);
     box(win, 0, 0);
-    mvwprintw(win, 1, 1, " INFORMACJE ");
+    mvwprintw(win, 0, 1, " INFORMACJE ");
     mvwprintw(win, 2, 1, "Krok: %d / %d", sim->current_step, sim->config.max_steps);
     mvwprintw(win, 3, 1, "Obsluzone:  %d", sim->stats.total_served);
     mvwprintw(win, 4, 1, "Oczekujace: ");
@@ -180,8 +240,23 @@ static void ui_draw_info_window(WINDOW* win, const Simulation* sim) {
 }
 
 void ui_print_intersection_state(const Simulation* sim) {
+    resize_term(0, 0);
+    clear();
+
     WINDOW* map_win = newwin(MAP_WIN_HEIGHT, MAP_WIN_WIDTH, 1, 1);
     WINDOW* info_win = newwin(INFO_WIN_HEIGHT, INFO_WIN_WIDTH, 1, MAP_WIN_WIDTH + 2);
+
+    if (map_win == NULL || info_win == NULL) {
+        mvprintw(1, 1, "Okno konsoli jest za male, powieksz okno lub zmniejsz liczbe wyswietlanych aut");
+        refresh();
+        if (map_win) {
+            delwin(map_win);
+        }
+        if (info_win) {
+            delwin(info_win);
+        }
+        return;
+    }
 
     mvprintw(MAP_WIN_HEIGHT + 2, 1, "[SPACJA/ENTER] Nastepny krok | [Q] Przerwij");
 
@@ -201,12 +276,13 @@ void ui_print_summary(const Simulation* sim) {
     attron(COLOR_PAIR(PAIR_HEADER));
     mvprintw(1, 1, " PODSUMOWANIE ");
     attroff(COLOR_PAIR(PAIR_HEADER));
-    mvprintw(2, 1, "Wykonane kroki:  %d", sim->config.max_steps);
+    mvprintw(2, 1, "Wykonane kroki:  %d", sim->current_step);
     mvprintw(3, 1, "Obsluzone:  %d", sim->stats.total_served);
+    mvprintw(4, 1, "Kolejka koncowa / maksymalna:");
     for (int a = 0; a < DIRECTION_COUNT; a++) {
-        mvprintw(4 + a, 1, "%c: %d", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]));
+        mvprintw(5 + a, 1, "%c: %d (maksymalna: %d)", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]), sim->stats.max_queue_len[a]);
     }
-    mvprintw(10, 1, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
+    mvprintw(12, 1, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
     refresh();
     getch();
 }
@@ -238,7 +314,7 @@ static void ui_load_scenario_menu(Simulation* sim) {
     char path[MAX_PATH_LENGTH];
     char err_buf[ERR_BUF_SIZE];
     ui_read_string(2, 2, "Podaj sciezke do pliku ze scenariuszem: ", path, MAX_PATH_LENGTH);
-    if (scenario_load_from_file(&sim->scenario, path)) {
+    if (scenario_load_from_file(&sim->scenario, path, err_buf, ERR_BUF_SIZE)) {
         attron(COLOR_PAIR(PAIR_GREEN));
         mvprintw(5, 1, "Udalo sie wczytac scenariusz");
         attroff(COLOR_PAIR(PAIR_GREEN));
@@ -269,6 +345,9 @@ static void ui_run_simulation_loop(Simulation* sim) {
         while (!sim_is_finished(sim)) {
             ui_print_intersection_state(sim);
             int ch = getch();
+            if (ch == KEY_RESIZE) {
+                continue;
+            }
             if (ch == 'q' || ch == 'Q') {
                 break;
             }
