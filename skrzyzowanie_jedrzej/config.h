@@ -5,7 +5,7 @@
 #define DIRECTION_COUNT 4
 
 /* Maksymalna liczba pasow na jednym wlocie [pasy] - przygotowane pod pkt (e) */
-#define MAX_LANES_PER_APPROACH 4
+#define MAX_LANES_PER_APPROACH 10
 
 /* Domyslna liczba pasow na wlocie w wersji podstawowej [pasy] */
 #define DEFAULT_LANES_PER_APPROACH 1
@@ -31,6 +31,12 @@
 /* Bufor dla dynamicznego wyseitlania aut */
 #define CAR_LENGTH_BUFFOR 32
 
+/* Domyslne prawdopodobienstwo pojawienia sie auta */
+#define DEFAULT_SPAWN_PROB 30
+
+/* Domyslne ziarno */
+#define DEFAULT_SEED 67420692137
+
 /* Kierunki wlotow (kolejnosc indeksow w tablicach) */
 typedef enum {
     DIR_NORTH = 0,
@@ -54,6 +60,9 @@ typedef struct {
     int yellow_duration;                /* Czas zoltego [kroki] */
     int max_steps;                      /* Limit krokow symulacji [kroki] */
     int lanes_count[DIRECTION_COUNT];   /* Liczba pasow na kazdym wlocie [pasy] */
+    bool use_random_traffic;
+    int spawn_prob[DIRECTION_COUNT];
+    unsigned int random_seed;
 } SimConfig;
 
 #endif /* CONFIG_H */

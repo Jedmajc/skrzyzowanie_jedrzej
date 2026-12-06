@@ -60,6 +60,8 @@ typedef struct {
     int total_served;                   /* Laczna liczba obsluzonych pojazdow [pojazdy] */
     int total_spawned;                  /* Laczna liczba wygenerowanych pojazdow [pojazdy] */
     int max_queue_len[DIRECTION_COUNT]; /* Maksymalan dlugosc kolejki dla danego wlotu */
+    int total_wait_time;                /* Ile czasu wszystkie auta w sumie czekaly w kolejce */
+    int served_per_dir[DIRECTION_COUNT]; /* Ile aut obsluzone dla danego kierunku */
     /* MIEJSCE NA PRZYSZLOSC (pkt i): sum_wait_time, max_queue_len[], served_per_dir[] */
 } SimStats;
 

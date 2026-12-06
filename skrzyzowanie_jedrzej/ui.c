@@ -31,6 +31,16 @@
 #define INFO_WIN_HEIGHT 20
 #define INFO_WIN_WIDTH  30
 
+/* Odstep poziomy miedzy sasiednimi pasami na wlotach N/S [znaki] */
+#define LANE_SPACING_X 7
+
+/* Odstep poczatku kolejek od srodka skrzyzowania [wiersze / znaki] */
+#define CENTER_OFFSET_Y 3
+#define CENTER_OFFSET_X 16
+
+/* Opoznienie miedzy krokami w trybie automatycznym [ms] */
+#define AUTO_STEP_DELAY_MS 500
+
 
 
 bool ui_init(void) {
@@ -141,55 +151,59 @@ static int ui_count_approach_vehicles(const Approach* appr) {
     return sum;
 }
 
-static void ui_draw_approach_cars(WINDOW* win, const Approach* appr, Direction dir, int cy, int cx) {
-    const QueueNode* node = appr->lanes[0].queue.head;
-    int i = 0;
-    int cur_x;
-    if (appr->dir == DIR_EAST) {
-        cur_x = cx + 7;
-    }
-    else {
-        cur_x = cx - 6;
-    }
+static void ui_draw_approach_cars(WINDOW* win, const Approach* appr, int cy, int cx) {
+    int total_ns_width = (appr->lane_count - 1) * LANE_SPACING_X;
 
-    while (node != NULL && i < MAX_VISIBLE_CARS) {
-        char buf[CAR_LENGTH_BUFFOR];
-        int id = node->vehicle.id;
-        int step = node->vehicle.arrival_step;
-        int len = snprintf(buf, sizeof(buf), "%d:%d", node->vehicle.id, node->vehicle.arrival_step);
-
-        int y = cy;
-        int x = cx;
-
-        switch (appr->dir) {
-        case DIR_NORTH:
-            y = cy - 2 - i;
-            x = cx - (len/2);
-            break;
-        case DIR_SOUTH:
-            y = cy + 2 + i;
-            x = cx - (len / 2);
-            break;
-        case DIR_WEST:
-            y = cy;
-            cur_x -= len;
-            x = cur_x;
-            cur_x -= 1;
-            break;
-        case DIR_EAST:
-            y = cy;
-            x = cur_x;
-            cur_x += len + 1;
-            break;
+    for (int l = 0; l < appr->lane_count; l++) {
+        const QueueNode* node = appr->lanes[l].queue.head;
+        int i = 0;
+        int cur_x;
+        if (appr->dir == DIR_EAST) {
+            cur_x = cx + CENTER_OFFSET_X;
         }
-
-        if (y < 1 || y >= MAP_WIN_HEIGHT - 1 || x < 1 || x + len >= MAP_WIN_WIDTH - 1) {
-            break;
+        else {
+            cur_x = cx - CENTER_OFFSET_X;
         }
+        int lane_cx = cx - (total_ns_width / 2) + l * LANE_SPACING_X;
+        int lane_y = cy - (appr->lane_count / 2) + l;
 
-        mvwprintw(win, y, x, "%s", buf);
-        node = node->next;
-        i++;
+        while (node != NULL && i < MAX_VISIBLE_CARS) {
+            char buf[CAR_LENGTH_BUFFOR];
+            int len = snprintf(buf, sizeof(buf), "%d:%d", node->vehicle.id, node->vehicle.arrival_step);
+
+            int y = cy;
+            int x = cx;
+
+            switch (appr->dir) {
+            case DIR_NORTH:
+                y = cy - CENTER_OFFSET_Y - i;
+                x = lane_cx - (len / 2);
+                break;
+            case DIR_SOUTH:
+                y = cy + CENTER_OFFSET_Y + i;
+                x = lane_cx - (len / 2);
+                break;
+            case DIR_WEST:
+                y = lane_y;
+                cur_x -= len;
+                x = cur_x;
+                cur_x -= 1;
+                break;
+            case DIR_EAST:
+                y = lane_y;
+                x = cur_x;
+                cur_x += len + 1;
+                break;
+            }
+
+            if (y < 1 || y >= MAP_WIN_HEIGHT - 1 || x < 1 || x + len >= MAP_WIN_WIDTH - 1) {
+                break;
+            }
+
+            mvwprintw(win, y, x, "%s", buf);
+            node = node->next;
+            i++;
+        }
     }
 }
 
@@ -215,7 +229,7 @@ static void ui_draw_map_window(WINDOW* win, const Simulation* sim) {
         mvwprintw(win, light_y[d], light_x[d], "%s", labels[d]);
         wattroff(win, COLOR_PAIR(color));
 
-        ui_draw_approach_cars(win, &sim->approaches[d], (Direction)d, cy, cx);
+        ui_draw_approach_cars(win, &sim->approaches[d], cy, cx);
     }
 
     wrefresh(win);
@@ -258,7 +272,7 @@ void ui_print_intersection_state(const Simulation* sim) {
         return;
     }
 
-    mvprintw(MAP_WIN_HEIGHT + 2, 1, "[SPACJA/ENTER] Nastepny krok | [Q] Przerwij");
+    mvprintw(MAP_WIN_HEIGHT + 2, 1, "Tryb: %s | [SPACJA/ENTER] Nastepny krok | [A/P] Zmien miedzy AUTO/KROKI | [Q] Przerwij", sim->is_running ? "AUTO" : "PAUZA");
 
     refresh();
 
@@ -280,32 +294,44 @@ void ui_print_summary(const Simulation* sim) {
     mvprintw(3, 1, "Obsluzone:  %d", sim->stats.total_served);
     mvprintw(4, 1, "Kolejka koncowa / maksymalna:");
     for (int a = 0; a < DIRECTION_COUNT; a++) {
-        mvprintw(5 + a, 1, "%c: %d (maksymalna: %d)", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]), sim->stats.max_queue_len[a]);
+        mvprintw(5 + a, 1, "%c: %d (maksymalna: %d), obsluzone: %d", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]), sim->stats.max_queue_len[a], sim->stats.served_per_dir[a]);
     }
-    mvprintw(12, 1, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
+    if (sim->stats.total_served) {
+        mvprintw(9, 1, "Sredni czas oczekiwania: %.2f", (double)sim->stats.total_wait_time / sim->stats.total_served);
+    }
+    else {
+        mvprintw(9, 1, "Sredni czas oczekiwania: brak");
+    }
+    mvprintw(20, 1, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
     refresh();
     getch();
 }
 
 static void ui_configure_params(Simulation* sim) {
+    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
     
     clear();
     attron(COLOR_PAIR(PAIR_HEADER));
     mvprintw(1, 2, " KONFIGURACJA SYMULACJI ");
     attroff(COLOR_PAIR(PAIR_HEADER));
 
-    sim->config.green_ns_duration = ui_read_int(3, 2, "Czas zielonego swiatla dla kierunkow N/S (1-100)", 1, 100);
-    sim->config.green_ew_duration = ui_read_int(5, 2, "Czas zielonego swiatla dla kierunkow E/W (1-100)", 1, 100);
-    sim->config.yellow_duration = ui_read_int(7, 2, "Czas zoltego swiatla(1-100)", 1, 100);
-    sim->config.max_steps = ui_read_int(9, 2, "Ile krokow w symulacji (1-10000)", 1, 10000);
+    sim->config.green_ns_duration = ui_read_int(3, 2, "Czas zielonego swiatla dla kierunkow N/S (1-100) ", 1, 100);
+    sim->config.green_ew_duration = ui_read_int(5, 2, "Czas zielonego swiatla dla kierunkow E/W (1-100) ", 1, 100);
+    sim->config.yellow_duration = ui_read_int(7, 2, "Czas zoltego swiatla(1-100) ", 1, 100);
+    sim->config.max_steps = ui_read_int(9, 2, "Ile krokow w symulacji (1-10000) ", 1, 10000);
+
+    for (int d = 0; d < DIRECTION_COUNT; d++) {
+        char buf[INPUT_BUF_SIZE];
+        snprintf(buf, sizeof(buf), "Liczba pasow we wlocie %c: (1-%d)", dir_labels[d], MAX_LANES_PER_APPROACH);
+        sim->config.lanes_count[d] = ui_read_int(11 + d * 2, 2, buf , 1, MAX_LANES_PER_APPROACH);
+    }
 
     attron(COLOR_PAIR(PAIR_GREEN));
-    mvprintw(12, 2, "Zapisano konfiguracje, nacisnij dowolny klawisz aby isc dalej");
+    mvprintw(20, 2, "Zapisano konfiguracje, nacisnij dowolny klawisz aby isc dalej");
     attroff(COLOR_PAIR(PAIR_GREEN));
     refresh();
     getch();
 
-    
 }
 
 static void ui_load_scenario_menu(Simulation* sim) {
@@ -344,15 +370,30 @@ static void ui_run_simulation_loop(Simulation* sim) {
         refresh();
         while (!sim_is_finished(sim)) {
             ui_print_intersection_state(sim);
+            if (sim->is_running) {
+                timeout(AUTO_STEP_DELAY_MS);
+            }
+            else {
+                timeout(-1);
+            }
             int ch = getch();
             if (ch == KEY_RESIZE) {
+                continue;
+            }
+            if (ch == 'p' || ch == 'P' || ch == 'a' || ch == 'A') {
+                sim->is_running = !sim->is_running;
                 continue;
             }
             if (ch == 'q' || ch == 'Q') {
                 break;
             }
-            sim_step(sim);
+            if (sim->is_running && ch == ERR) {
+                sim_step(sim);
+            }else if (!sim->is_running && (ch == '\n' || ch == '\r' || ch == ' ')) {
+                sim_step(sim);
+            }
         }
+        timeout(-1);
         ui_print_summary(sim);
     }
 }

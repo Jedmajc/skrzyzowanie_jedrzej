@@ -9,9 +9,12 @@ void config_set_defaults(SimConfig* cfg) {
 	cfg->green_ns_duration = DEFAULT_GREEN_NS_STEPS;
 	cfg->yellow_duration = DEFAULT_YELLOW_STEPS;
 	cfg->max_steps = DEFAULT_MAX_STEPS;
+	cfg->random_seed = DEFAULT_SEED;
+	cfg->use_random_traffic = false;
 
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
 		cfg->lanes_count[d] = DEFAULT_LANES_PER_APPROACH;
+		cfg->spawn_prob[d] = DEFAULT_SPAWN_PROB;
 	}
 }
 
@@ -21,11 +24,13 @@ void sim_reset_state(Simulation* sim) {
 	sim->is_running = false;
 	sim->stats.total_served = 0;
 	sim->stats.total_spawned = 0;
+	sim->stats.total_wait_time = 0;
 	sim->lights.current_phase = PHASE_NS_GREEN;
 	sim->lights.steps_in_current_phase = 0;
 
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
 		sim->stats.max_queue_len[d] = 0;
+		sim->stats.served_per_dir[d] = 0;
 		Approach* appr = &sim->approaches[d];
 		for (int l = 0;l < appr->lane_count;l++) {
 			queue_clear(&appr->lanes[l].queue);
@@ -80,6 +85,19 @@ bool sim_can_direction_pass(const TrafficLights* lights, Direction dir) {
 	}
 }
 
+static int sim_find_shortest_lane(const Approach* appr) {
+	int shortest_l = appr->lanes->queue.count;
+	int lane_i = 0;
+	for (int l = 1; l < appr->lane_count; l++) {
+		if (appr->lanes[l].queue.count < shortest_l) {
+			shortest_l = appr->lanes[l].queue.count;
+			lane_i = l;
+		}
+	}
+
+	return lane_i;
+}
+
 static void sim_update_max_queues(Simulation* sim) {
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
 		int current_len = 0;
@@ -101,7 +119,7 @@ static void sim_spawn_from_scenario(Simulation* sim) {
 			Vehicle v = { sim->next_vehicle_id, sim->current_step };
 			sim->next_vehicle_id++;
 			
-			if (queue_enqueue(&sim->approaches[ev.dir].lanes[0].queue, v)) {
+			if (queue_enqueue(&sim->approaches[ev.dir].lanes[sim_find_shortest_lane(&sim->approaches[ev.dir])].queue, v)) {
 				sim->stats.total_spawned++;
 			}
 		}
@@ -109,12 +127,15 @@ static void sim_spawn_from_scenario(Simulation* sim) {
 }
 
 static void sim_process_traffic(Simulation* sim) {
+	Vehicle v;
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
 		Approach* appr = &sim->approaches[d];
 		if (sim_can_direction_pass(&sim->lights, (Direction)d)) {
 			for (int l = 0; l < appr->lane_count; l++) {
-				if (queue_dequeue(&appr->lanes[l].queue, NULL)) {
+				if (queue_dequeue(&appr->lanes[l].queue, &v)) {
 					sim->stats.total_served++;
+					sim->stats.served_per_dir[d]++;
+					sim->stats.total_wait_time += sim->current_step - v.arrival_step;
 				}
 			}
 		}
