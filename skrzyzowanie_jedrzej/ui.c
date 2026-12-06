@@ -249,6 +249,12 @@ static void ui_draw_info_window(WINDOW* win, const Simulation* sim) {
     for (int a = 0; a < DIRECTION_COUNT; a++) {
         mvwprintw(win, 5+a, 1, "%c: %d", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]));
     }
+
+    mvwprintw(win, 16, 1, "Czy losowe: %s", sim->config.use_random_traffic?"TAK":"NIE");
+    if (sim->config.use_random_traffic) {
+        mvwprintw(win, 18, 1, "Ziarno: %d ", sim->active_seed);
+    }
+
     wrefresh(win);
 
 }
@@ -261,7 +267,7 @@ void ui_print_intersection_state(const Simulation* sim) {
     WINDOW* info_win = newwin(INFO_WIN_HEIGHT, INFO_WIN_WIDTH, 1, MAP_WIN_WIDTH + 2);
 
     if (map_win == NULL || info_win == NULL) {
-        mvprintw(1, 1, "Okno konsoli jest za male, powieksz okno lub zmniejsz liczbe wyswietlanych aut");
+        mvprintw(1, 1, "Okno konsoli jest za male, powieksz okno konsoli");
         refresh();
         if (map_win) {
             delwin(map_win);
@@ -272,7 +278,7 @@ void ui_print_intersection_state(const Simulation* sim) {
         return;
     }
 
-    mvprintw(MAP_WIN_HEIGHT + 2, 1, "Tryb: %s | [SPACJA/ENTER] Nastepny krok | [A/P] Zmien miedzy AUTO/KROKI | [Q] Przerwij", sim->is_running ? "AUTO" : "PAUZA");
+    mvprintw(MAP_WIN_HEIGHT + 2, 1, "Tryb: %s | [SPACJA/ENTER] Nastepny krok | [A/P] Zmien miedzy AUTO/KROKI | [S] Zapisz stan | [Q] Przerwij", sim->is_running ? "AUTO" : "PAUZA");
 
     refresh();
 
@@ -334,6 +340,26 @@ static void ui_configure_params(Simulation* sim) {
 
 }
 
+static void ui_configure_random_traffic(Simulation* sim) {
+    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
+    clear();
+    attron(COLOR_PAIR(PAIR_HEADER));
+    mvprintw(1, 2, " KONFIGURACJA LOSOWEGO RUCHU ");
+    attroff(COLOR_PAIR(PAIR_HEADER));
+
+    int tmp = ui_read_int(3, 2, "Rodzaj symulacji: (0 - scenariusz | 1 - losowa)", 0, 1);
+    sim->config.use_random_traffic = (tmp == 1);
+
+    if (sim->config.use_random_traffic) {
+        sim->config.random_seed = ui_read_int(5, 2, "Podaj ziarno do losowania z zakresu [1-10000] (0 - losowe ziarno) ", 0, 10000);
+        for (int d = 0; d < DIRECTION_COUNT; d++) {
+            char buf[INPUT_BUF_SIZE];
+            snprintf(buf, sizeof(buf), "Prawdopodobeinstwo pojawienia sie auta na wlocie %c: (0-%d)", dir_labels[d], PROB_MAX);
+            sim->config.spawn_prob[d] = ui_read_int(7 + d * 2, 2, buf, 1, PROB_MAX);
+        }
+    }
+}
+
 static void ui_load_scenario_menu(Simulation* sim) {
     clear();
 
@@ -355,8 +381,10 @@ static void ui_load_scenario_menu(Simulation* sim) {
     getch();
 }
 
-static void ui_run_simulation_loop(Simulation* sim) {
-    if (!sim->scenario.is_loaded) {
+
+
+static void ui_run_simulation_loop(Simulation* sim, bool reset_before_start) {
+    if (reset_before_start&& !sim->config.use_random_traffic && !sim->scenario.is_loaded) {
         clear();
         attron(COLOR_PAIR(PAIR_RED));
         mvprintw(5, 1, "Scenariusz nie zostal zaladowany");
@@ -365,7 +393,9 @@ static void ui_run_simulation_loop(Simulation* sim) {
         getch();
     }
     else {
-        sim_reset_state(sim);
+        if (reset_before_start) {
+            sim_reset_state(sim);
+        }
         clear();
         refresh();
         while (!sim_is_finished(sim)) {
@@ -384,6 +414,26 @@ static void ui_run_simulation_loop(Simulation* sim) {
                 sim->is_running = !sim->is_running;
                 continue;
             }
+            if (ch == 's' || ch == 'S') {
+                sim->is_running = false;
+                timeout(-1);
+                clear();
+                char path[MAX_PATH_LENGTH];
+                ui_read_string(2, 1, "Podaj sciezke do pliku zapisu stanu", path, MAX_PATH_LENGTH);
+                if (sim_save_state(sim, path)) {
+                    attron(COLOR_PAIR(PAIR_GREEN));
+                    mvprintw(5, 1, "Udalo sie zapisac stan");
+                    attroff(COLOR_PAIR(PAIR_GREEN));
+                }
+                else {
+                    attron(COLOR_PAIR(PAIR_RED));
+                    mvprintw(5, 1, "Nie udalo sie zapisac stanu");
+                    attroff(COLOR_PAIR(PAIR_RED));
+                    
+                }
+                getch();
+                continue;
+            }
             if (ch == 'q' || ch == 'Q') {
                 break;
             }
@@ -398,6 +448,29 @@ static void ui_run_simulation_loop(Simulation* sim) {
     }
 }
 
+static void ui_load_state_menu(Simulation* sim) {
+    clear();
+
+    char path[MAX_PATH_LENGTH];
+    ui_read_string(2, 1, "Wpisz sciezke do pliku ze stanem: ", path, MAX_PATH_LENGTH);
+    if (sim_load_state(sim, path)) {
+        attron(COLOR_PAIR(PAIR_GREEN));
+        mvprintw(5, 1, "Udalo sie wczytac stan");
+        attroff(COLOR_PAIR(PAIR_GREEN));
+        refresh();
+        getch();
+        ui_run_simulation_loop(sim, false);
+    }
+    else {
+        attron(COLOR_PAIR(PAIR_RED));
+        mvprintw(5, 1, "Nie udalo sie wczytac stanu");
+        attroff(COLOR_PAIR(PAIR_RED));
+        refresh();
+        getch();
+    }
+
+}
+
 void ui_run_menu(Simulation* sim) {
     int ch;
     do {
@@ -408,9 +481,11 @@ void ui_run_menu(Simulation* sim) {
         attroff(COLOR_PAIR(PAIR_HEADER));
 
         mvprintw(3, 1, "[1] Wczytaj scenariusz");
-        mvprintw(4, 1, "[2] Konfiguracja");
-        mvprintw(5, 1, "[3] Start");
-        mvprintw(6, 1, "[0] Wyjdz");
+        mvprintw(4, 1, "[2] Konfiguracja skrzyzowania");
+        mvprintw(5, 1, "[3] Konfiguracja loswego ruchu");
+        mvprintw(6, 1, "[4] Start");
+        mvprintw(7, 1, "[5] Wczytaj stan syumlacji");
+        mvprintw(8, 1, "[0] Wyjdz");
         refresh();
 
         ch = getch();
@@ -422,7 +497,13 @@ void ui_run_menu(Simulation* sim) {
             ui_configure_params(sim);
             break;
         case '3':
-            ui_run_simulation_loop(sim);
+            ui_configure_random_traffic(sim);
+            break;
+        case '4':
+            ui_run_simulation_loop(sim, true);
+            break;
+        case '5':
+            ui_load_state_menu(sim);
             break;
         case '0':
             break;

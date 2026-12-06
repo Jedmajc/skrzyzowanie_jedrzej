@@ -75,6 +75,7 @@ typedef struct {
     int current_step;       /* Aktualny krok symulacji [kroki] */
     int next_vehicle_id;    /* Licznik do nadawania unikalnych ID */
     bool is_running;
+    unsigned int active_seed; 
 } Simulation;
 
 #endif /* TYPES_H */

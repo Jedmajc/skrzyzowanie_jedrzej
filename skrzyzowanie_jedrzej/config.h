@@ -37,6 +37,9 @@
 /* Domyslne ziarno */
 #define DEFAULT_SEED 67420692137
 
+/* Maksymalne prawdopodobienstwo utworzenia samochodu */
+#define PROB_MAX 100
+
 /* Kierunki wlotow (kolejnosc indeksow w tablicach) */
 typedef enum {
     DIR_NORTH = 0,

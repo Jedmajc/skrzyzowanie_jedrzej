@@ -3,6 +3,8 @@
 #include "queue.h"
 #include "scenario.h"
 #include <stdlib.h>
+#include <time.h>
+#include <stdio.h>
 
 void config_set_defaults(SimConfig* cfg) {
 	cfg->green_ew_duration = DEFAULT_GREEN_EW_STEPS;
@@ -19,6 +21,14 @@ void config_set_defaults(SimConfig* cfg) {
 }
 
 void sim_reset_state(Simulation* sim) {
+	if (sim->config.random_seed == 0) {
+		sim->active_seed = (unsigned int)time(NULL);
+	}
+	else {
+		sim->active_seed = sim->config.random_seed;
+	}
+	srand(sim->active_seed);
+
 	sim->current_step = 0;
 	sim->next_vehicle_id = 1;
 	sim->is_running = false;
@@ -47,6 +57,152 @@ void sim_reset_state(Simulation* sim) {
 	}
 }
 
+bool sim_save_state(const Simulation* sim, const char* filepath) {
+	FILE* f = fopen(filepath, "w");
+	if (f == NULL) {
+		return false;
+	}
+	fprintf(f, "%d %d %d %d %d %u\n",
+		sim->config.green_ns_duration,
+		sim->config.green_ew_duration,
+		sim->config.yellow_duration,
+		sim->config.max_steps,
+		sim->config.use_random_traffic ? 1 : 0,
+		sim->config.random_seed
+	);
+
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		fprintf(f, "%d %d\n", 
+			sim->config.lanes_count[d],
+			sim->config.spawn_prob[d]);
+	}
+
+	fprintf(f, "%d %d %d %d %u\n", 
+		sim->current_step,
+		sim->next_vehicle_id,
+		(int)sim->lights.current_phase,
+		sim->lights.steps_in_current_phase,
+		sim->active_seed);
+
+	fprintf(f, "%d %d %d\n",
+		sim->stats.total_served,
+		sim->stats.total_spawned,
+		sim->stats.total_wait_time);
+
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		fprintf(f, "%d %d\n",
+			sim->stats.max_queue_len[d],
+			sim->stats.served_per_dir[d]);
+	}
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		const Approach* appr = &sim->approaches[d];
+		for (int l = 0; l < appr->lane_count; l++) {
+			const VehicleQueue* q = &appr->lanes[l].queue;
+			fprintf(f, "%d\n", q->count);
+
+			const QueueNode* node = q->head;
+			while (node != NULL) {
+				fprintf(f, "%d %d\n",
+					node->vehicle.id,
+					node->vehicle.arrival_step);
+				node = node->next;
+			}
+		}
+	}
+	fclose(f);
+	return true;
+}
+
+bool sim_load_state(Simulation* sim, const char* filepath) {
+	FILE* f = fopen(filepath, "r");
+	if (f == NULL) {
+		return false;
+	}
+
+	int use_rand_int = 0;
+
+	/* 1. Wczytanie konfiguracji */
+	if (fscanf(f, "%d %d %d %d %d %u",
+		&sim->config.green_ns_duration,
+		&sim->config.green_ew_duration,
+		&sim->config.yellow_duration,
+		&sim->config.max_steps,
+		&use_rand_int,
+		&sim->config.random_seed) != 6) {
+		fclose(f);
+		return false;
+	}
+	sim->config.use_random_traffic = (use_rand_int != 0);
+
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		if (fscanf(f, "%d %d", &sim->config.lanes_count[d], &sim->config.spawn_prob[d]) != 2 ||
+			sim->config.lanes_count[d] < 1 || sim->config.lanes_count[d] > MAX_LANES_PER_APPROACH) {
+			fclose(f);
+			return false;
+		}
+	}
+
+	sim_reset_state(sim);
+
+	/* 2. Wczytanie stanu symulacji i swiatel */
+	int phase_int = 0;
+	if (fscanf(f, "%d %d %d %d %u",
+		&sim->current_step,
+		&sim->next_vehicle_id,
+		&phase_int,
+		&sim->lights.steps_in_current_phase,
+		&sim->active_seed) != 5 ||
+		phase_int < PHASE_NS_GREEN || phase_int > PHASE_EW_YELLOW) {
+		fclose(f);
+		return false;
+	}
+
+	srand(sim->active_seed);
+	sim->lights.current_phase = (TrafficPhase)phase_int;
+
+	/* 3. Wczytanie statystyk */
+	if (fscanf(f, "%d %d %d",
+		&sim->stats.total_served,
+		&sim->stats.total_spawned,
+		&sim->stats.total_wait_time) != 3) {
+		fclose(f);
+		return false;
+	}
+
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		if (fscanf(f, "%d %d", &sim->stats.max_queue_len[d], &sim->stats.served_per_dir[d]) != 2) {
+			fclose(f);
+			return false;
+		}
+	}
+
+	/* 4. Wczytanie kolejek pojazdow */
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		Approach* appr = &sim->approaches[d];
+		for (int l = 0; l < appr->lane_count; l++) {
+			int q_count = 0;
+			if (fscanf(f, "%d", &q_count) != 1 || q_count < 0) {
+				fclose(f);
+				return false;
+			}
+			for (int i = 0; i < q_count; i++) {
+				Vehicle v;
+				if (fscanf(f, "%d %d", &v.id, &v.arrival_step) != 2) {
+					fclose(f);
+					return false;
+				}
+				if (!queue_enqueue(&appr->lanes[l].queue, v)) {
+					fclose(f);
+					return false;
+				}
+			}
+		}
+	}
+
+	fclose(f);
+	return true;
+}
+
 void sim_init(Simulation* sim) {
 	config_set_defaults(&sim->config);
 	for (int d = 0; d < DIRECTION_COUNT; d++) {
@@ -72,6 +228,7 @@ void sim_cleanup(Simulation* sim) {
 		appr->lane_count = 0;
 	}
 }
+
 
 bool sim_can_direction_pass(const TrafficLights* lights, Direction dir) {
 	if (lights->current_phase == PHASE_NS_GREEN && dir == DIR_NORTH || lights->current_phase == PHASE_NS_GREEN && dir == DIR_SOUTH) {
@@ -120,6 +277,19 @@ static void sim_spawn_from_scenario(Simulation* sim) {
 			sim->next_vehicle_id++;
 			
 			if (queue_enqueue(&sim->approaches[ev.dir].lanes[sim_find_shortest_lane(&sim->approaches[ev.dir])].queue, v)) {
+				sim->stats.total_spawned++;
+			}
+		}
+	}
+}
+
+static void sim_spawn_random(Simulation* sim) {
+	for (int d = 0; d < DIRECTION_COUNT; d++) {
+		if (rand() % PROB_MAX < sim->config.spawn_prob[d]) {
+			Vehicle v = { sim->next_vehicle_id, sim->current_step };
+			sim->next_vehicle_id++;
+
+			if (queue_enqueue(&sim->approaches[d].lanes[sim_find_shortest_lane(&sim->approaches[d])].queue, v)) {
 				sim->stats.total_spawned++;
 			}
 		}
@@ -193,7 +363,12 @@ static void sim_update_lights(Simulation* sim) {
 }
 
 void sim_step(Simulation* sim) {
-	sim_spawn_from_scenario(sim);
+	if (sim->config.use_random_traffic) {
+		sim_spawn_random(sim);
+	}
+	else {
+		sim_spawn_from_scenario(sim);
+	}
 	sim_process_traffic(sim);
 	sim_update_max_queues(sim);
 	sim_update_lights(sim);
