@@ -1,6 +1,5 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <stddef.h>
 #include "scenario.h"
 
@@ -44,10 +43,8 @@ bool parse_direction_char(char c, Direction* out_dir) {
 		return false;
 	}
 
-    return false;
 }
 
-/* Funkcja pomocnicza (static) do dodania zdarzenia z powiekszaniem tablicy przez realloc */
 static bool scenario_append_event(Scenario* sc, ScenarioEvent ev) {
 	if (sc->count == sc->capacity) {
 		int new_cap = INITIAL_SCENARIO_CAPACITY;

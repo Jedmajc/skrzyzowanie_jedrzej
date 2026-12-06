@@ -2,14 +2,12 @@
 #include <stdlib.h>
 
 void queue_init(VehicleQueue* q) {
-	/* TODO: Wyzeruj head, tail i count */
 	q->count = 0;
 	q->head = NULL;
 	q->tail = NULL;
 }
 
 bool queue_is_empty(const VehicleQueue* q) {
-	/* TODO: Zwroc true, jesli count == 0 lub head == NULL */
 	if (q->count == 0 || q->head == NULL) {
 		return true;
 	}

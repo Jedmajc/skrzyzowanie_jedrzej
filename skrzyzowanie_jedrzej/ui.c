@@ -1,47 +1,8 @@
 #include <curses.h>
 #include <stdio.h>
-#include <string.h>
 #include "ui.h"
 #include "simulation.h"
 #include "scenario.h"
-
-/* Numery par kolorow dla init_pair() [indeks] */
-#define PAIR_DEFAULT 1
-#define PAIR_GREEN   2
-#define PAIR_YELLOW  3
-#define PAIR_RED     4
-#define PAIR_HEADER  5
-
-/* Minimalne wymiary terminala [znaki] */
-#define MIN_TERM_ROWS 24
-#define MIN_TERM_COLS 80
-
-/* Rozmiary buforow wejscia i komunikatow [znaki] */
-#define INPUT_BUF_SIZE 64
-#define ERR_BUF_SIZE   128
-
-/* Maksymalna liczba aut wyswietlanych w jednej kolejce */
-#define MAX_VISIBLE_CARS 10
-/* Szerokosc jednego auta w konsoli (w znakach) */
-#define MAX_CAR_SLOT_WIDTH 10
-
-/* Wymiary okien w widoku symulacji [znaki] */
-#define MAP_WIN_HEIGHT (MAX_VISIBLE_CARS * 2 + 7)
-#define MAP_WIN_WIDTH  (MAX_VISIBLE_CARS * MAX_CAR_SLOT_WIDTH + 7)
-#define INFO_WIN_HEIGHT 20
-#define INFO_WIN_WIDTH  30
-
-/* Odstep poziomy miedzy sasiednimi pasami na wlotach N/S [znaki] */
-#define LANE_SPACING_X 7
-
-/* Odstep poczatku kolejek od srodka skrzyzowania [wiersze / znaki] */
-#define CENTER_OFFSET_Y 3
-#define CENTER_OFFSET_X 16
-
-/* Opoznienie miedzy krokami w trybie automatycznym [ms] */
-#define AUTO_STEP_DELAY_MS 500
-
-
 
 bool ui_init(void) {
 
@@ -69,7 +30,6 @@ void ui_cleanup(void) {
     endwin();
 }
 
-/* Funkcja pomocnicza: bezpieczne wczytanie napisu w trybie curses */
 static void ui_read_string(int y, int x, const char* prompt, char* out_buf, int max_len) {
     mvprintw(y, x, "%s", prompt);
     echo();
@@ -80,7 +40,6 @@ static void ui_read_string(int y, int x, const char* prompt, char* out_buf, int 
     curs_set(0);
 }
 
-/* Funkcja pomocnicza: zwraca numer pary kolorow dla swiatla na danym kierunku */
 static int ui_get_light_color_pair(const TrafficLights* lights, Direction dir) {
 
     if (dir == DIR_NORTH || dir == DIR_SOUTH) {
@@ -114,7 +73,6 @@ static int ui_get_light_color_pair(const TrafficLights* lights, Direction dir) {
     return PAIR_DEFAULT;
 }
 
-/* Funkcja pomocnicza: wczytanie liczby int z zakresu [min_val, max_val] */
 static int ui_read_int(int y, int x, const char* prompt, int min_val, int max_val) {
 
     char buf[INPUT_BUF_SIZE];
@@ -168,7 +126,7 @@ static void ui_draw_approach_cars(WINDOW* win, const Approach* appr, int cy, int
         int lane_y = cy - (appr->lane_count / 2) + l;
 
         while (node != NULL && i < MAX_VISIBLE_CARS) {
-            char buf[CAR_LENGTH_BUFFOR];
+            char buf[CAR_LENGTH_BUFFER];
             int len = snprintf(buf, sizeof(buf), "%d:%d", node->vehicle.id, node->vehicle.arrival_step);
 
             int y = cy;
@@ -207,7 +165,14 @@ static void ui_draw_approach_cars(WINDOW* win, const Approach* appr, int cy, int
     }
 }
 
-/* Funkcja pomocnicza: rysuje samo skrzyzowanie w lewym oknie */
+static void ui_show_message(int y, int x, int color_pair, const char* msg) {
+    attron(COLOR_PAIR(color_pair));
+    mvprintw(y, x, "%s", msg);
+    attroff(COLOR_PAIR(color_pair));
+    refresh();
+    getch();
+}
+
 static void ui_draw_map_window(WINDOW* win, const Simulation* sim) {
     werase(win);
     box(win, 0, 0);
@@ -235,9 +200,7 @@ static void ui_draw_map_window(WINDOW* win, const Simulation* sim) {
     wrefresh(win);
 }
 
-/* Funkcja pomocnicza: rysuje panel informacyjny w prawym oknie */
 static void ui_draw_info_window(WINDOW* win, const Simulation* sim) {
-    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
 
     werase(win);
     box(win, 0, 0);
@@ -247,12 +210,12 @@ static void ui_draw_info_window(WINDOW* win, const Simulation* sim) {
     mvwprintw(win, 4, 1, "Oczekujace: ");
 
     for (int a = 0; a < DIRECTION_COUNT; a++) {
-        mvwprintw(win, 5+a, 1, "%c: %d", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]));
+        mvwprintw(win, 5+a, 1, "%c: %d", DIR_LABELS[a], ui_count_approach_vehicles(&sim->approaches[a]));
     }
 
-    mvwprintw(win, 16, 1, "Czy losowe: %s", sim->config.use_random_traffic?"TAK":"NIE");
+    mvwprintw(win, 16, 1, "Czy losowe: %s", sim->config.use_random_traffic ? "TAK" : "NIE");
     if (sim->config.use_random_traffic) {
-        mvwprintw(win, 18, 1, "Ziarno: %d ", sim->active_seed);
+        mvwprintw(win, 18, 1, "Ziarno: %u ", sim->active_seed);
     }
 
     wrefresh(win);
@@ -290,7 +253,6 @@ void ui_print_intersection_state(const Simulation* sim) {
 }
 
 void ui_print_summary(const Simulation* sim) {
-    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
 
     clear();
     attron(COLOR_PAIR(PAIR_HEADER));
@@ -300,7 +262,7 @@ void ui_print_summary(const Simulation* sim) {
     mvprintw(3, 1, "Obsluzone:  %d", sim->stats.total_served);
     mvprintw(4, 1, "Kolejka koncowa / maksymalna:");
     for (int a = 0; a < DIRECTION_COUNT; a++) {
-        mvprintw(5 + a, 1, "%c: %d (maksymalna: %d), obsluzone: %d", dir_labels[a], ui_count_approach_vehicles(&sim->approaches[a]), sim->stats.max_queue_len[a], sim->stats.served_per_dir[a]);
+        mvprintw(5 + a, 1, "%c: %d (maksymalna: %d), obsluzone: %d", DIR_LABELS[a], ui_count_approach_vehicles(&sim->approaches[a]), sim->stats.max_queue_len[a], sim->stats.served_per_dir[a]);
     }
     if (sim->stats.total_served) {
         mvprintw(9, 1, "Sredni czas oczekiwania: %.2f", (double)sim->stats.total_wait_time / sim->stats.total_served);
@@ -308,40 +270,33 @@ void ui_print_summary(const Simulation* sim) {
     else {
         mvprintw(9, 1, "Sredni czas oczekiwania: brak");
     }
-    mvprintw(20, 1, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
-    refresh();
-    getch();
+
+    ui_show_message(20, 1, PAIR_DEFAULT, "Wcisnij dowolny przycisk zeby wrocic do menu: ");
 }
 
 static void ui_configure_params(Simulation* sim) {
-    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
     
     clear();
     attron(COLOR_PAIR(PAIR_HEADER));
     mvprintw(1, 2, " KONFIGURACJA SYMULACJI ");
     attroff(COLOR_PAIR(PAIR_HEADER));
 
-    sim->config.green_ns_duration = ui_read_int(3, 2, "Czas zielonego swiatla dla kierunkow N/S (1-100) ", 1, 100);
-    sim->config.green_ew_duration = ui_read_int(5, 2, "Czas zielonego swiatla dla kierunkow E/W (1-100) ", 1, 100);
-    sim->config.yellow_duration = ui_read_int(7, 2, "Czas zoltego swiatla(1-100) ", 1, 100);
-    sim->config.max_steps = ui_read_int(9, 2, "Ile krokow w symulacji (1-10000) ", 1, 10000);
+    sim->config.green_ns_duration = ui_read_int(3, 2, "Czas zielonego swiatla dla kierunkow N/S (1-100) ", MIN_GREEN_STEPS, MAX_LIGHT_STEPS);
+    sim->config.green_ew_duration = ui_read_int(5, 2, "Czas zielonego swiatla dla kierunkow E/W (1-100) ", MIN_GREEN_STEPS, MAX_LIGHT_STEPS);
+    sim->config.yellow_duration = ui_read_int(7, 2, "Czas zoltego swiatla(0-100) ", MIN_YELLOW_STEPS, MAX_LIGHT_STEPS);
+    sim->config.max_steps = ui_read_int(9, 2, "Ile krokow w symulacji (1-10000) ", MIN_SIM_STEPS, MAX_SIM_STEPS);
 
     for (int d = 0; d < DIRECTION_COUNT; d++) {
         char buf[INPUT_BUF_SIZE];
-        snprintf(buf, sizeof(buf), "Liczba pasow we wlocie %c: (1-%d)", dir_labels[d], MAX_LANES_PER_APPROACH);
-        sim->config.lanes_count[d] = ui_read_int(11 + d * 2, 2, buf , 1, MAX_LANES_PER_APPROACH);
+        snprintf(buf, sizeof(buf), "Liczba pasow we wlocie %c: (1-%d)", DIR_LABELS[d], MAX_LANES_PER_APPROACH);
+        sim->config.lanes_count[d] = ui_read_int(11 + d * 2, 2, buf , MIN_LANES_PER_APPROACH, MAX_LANES_PER_APPROACH);
     }
 
-    attron(COLOR_PAIR(PAIR_GREEN));
-    mvprintw(20, 2, "Zapisano konfiguracje, nacisnij dowolny klawisz aby isc dalej");
-    attroff(COLOR_PAIR(PAIR_GREEN));
-    refresh();
-    getch();
+    ui_show_message(20, 2, PAIR_GREEN, "Zapisano konfiguracje, nacisnij dowolny klawisz aby isc dalej");
 
 }
 
 static void ui_configure_random_traffic(Simulation* sim) {
-    const char dir_labels[DIRECTION_COUNT] = { 'N', 'S', 'E', 'W' };
     clear();
     attron(COLOR_PAIR(PAIR_HEADER));
     mvprintw(1, 2, " KONFIGURACJA LOSOWEGO RUCHU ");
@@ -351,13 +306,14 @@ static void ui_configure_random_traffic(Simulation* sim) {
     sim->config.use_random_traffic = (tmp == 1);
 
     if (sim->config.use_random_traffic) {
-        sim->config.random_seed = ui_read_int(5, 2, "Podaj ziarno do losowania z zakresu [1-10000] (0 - losowe ziarno) ", 0, 10000);
+        sim->config.random_seed = ui_read_int(5, 2, "Podaj ziarno do losowania z zakresu [1-10000] (0 - losowe ziarno): ", MIN_SEED, MAX_SEED);
         for (int d = 0; d < DIRECTION_COUNT; d++) {
             char buf[INPUT_BUF_SIZE];
-            snprintf(buf, sizeof(buf), "Prawdopodobeinstwo pojawienia sie auta na wlocie %c: (0-%d)", dir_labels[d], PROB_MAX);
-            sim->config.spawn_prob[d] = ui_read_int(7 + d * 2, 2, buf, 1, PROB_MAX);
+            snprintf(buf, sizeof(buf), "Prawdopodobienstwo pojawienia sie auta na wlocie %c: (0-%d)", DIR_LABELS[d], PROB_MAX);
+            sim->config.spawn_prob[d] = ui_read_int(7 + d * 2, 2, buf, PROB_MIN, PROB_MAX);
         }
     }
+    ui_show_message(20, 1, PAIR_GREEN, "Zapisano ustawienia ruchu");
 }
 
 static void ui_load_scenario_menu(Simulation* sim) {
@@ -367,18 +323,11 @@ static void ui_load_scenario_menu(Simulation* sim) {
     char err_buf[ERR_BUF_SIZE];
     ui_read_string(2, 2, "Podaj sciezke do pliku ze scenariuszem: ", path, MAX_PATH_LENGTH);
     if (scenario_load_from_file(&sim->scenario, path, err_buf, ERR_BUF_SIZE)) {
-        attron(COLOR_PAIR(PAIR_GREEN));
-        mvprintw(5, 1, "Udalo sie wczytac scenariusz");
-        attroff(COLOR_PAIR(PAIR_GREEN));
+        ui_show_message(5, 1, PAIR_GREEN, "Udalo sie wczytac scenariusz");
     }
     else {
-        attron(COLOR_PAIR(PAIR_RED));
-        mvprintw(5, 1, "%s", err_buf);
-        attroff(COLOR_PAIR(PAIR_RED));
+        ui_show_message(5, 1, PAIR_RED, err_buf);
     }
-
-    refresh();
-    getch();
 }
 
 
@@ -386,11 +335,8 @@ static void ui_load_scenario_menu(Simulation* sim) {
 static void ui_run_simulation_loop(Simulation* sim, bool reset_before_start) {
     if (reset_before_start&& !sim->config.use_random_traffic && !sim->scenario.is_loaded) {
         clear();
-        attron(COLOR_PAIR(PAIR_RED));
-        mvprintw(5, 1, "Scenariusz nie zostal zaladowany");
-        attroff(COLOR_PAIR(PAIR_RED));
-        refresh();
-        getch();
+
+        ui_show_message(5, 1, PAIR_RED, "Scenariusz nie zostal zaladowany");
     }
     else {
         if (reset_before_start) {
@@ -404,7 +350,7 @@ static void ui_run_simulation_loop(Simulation* sim, bool reset_before_start) {
                 timeout(AUTO_STEP_DELAY_MS);
             }
             else {
-                timeout(-1);
+                timeout(BLOCKING_INPUT_TIMEOUT);
             }
             int ch = getch();
             if (ch == KEY_RESIZE) {
@@ -416,22 +362,16 @@ static void ui_run_simulation_loop(Simulation* sim, bool reset_before_start) {
             }
             if (ch == 's' || ch == 'S') {
                 sim->is_running = false;
-                timeout(-1);
+                timeout(BLOCKING_INPUT_TIMEOUT);
                 clear();
                 char path[MAX_PATH_LENGTH];
-                ui_read_string(2, 1, "Podaj sciezke do pliku zapisu stanu", path, MAX_PATH_LENGTH);
+                ui_read_string(2, 1, "Podaj sciezke do pliku zapisu stanu: ", path, MAX_PATH_LENGTH);
                 if (sim_save_state(sim, path)) {
-                    attron(COLOR_PAIR(PAIR_GREEN));
-                    mvprintw(5, 1, "Udalo sie zapisac stan");
-                    attroff(COLOR_PAIR(PAIR_GREEN));
+                    ui_show_message(5, 1, PAIR_GREEN, "Udalo sie zapisac stan");
                 }
                 else {
-                    attron(COLOR_PAIR(PAIR_RED));
-                    mvprintw(5, 1, "Nie udalo sie zapisac stanu");
-                    attroff(COLOR_PAIR(PAIR_RED));
-                    
+                    ui_show_message(5, 1, PAIR_RED, "Nie udalo sie zapisac stanu");
                 }
-                getch();
                 continue;
             }
             if (ch == 'q' || ch == 'Q') {
@@ -443,7 +383,7 @@ static void ui_run_simulation_loop(Simulation* sim, bool reset_before_start) {
                 sim_step(sim);
             }
         }
-        timeout(-1);
+        timeout(BLOCKING_INPUT_TIMEOUT);
         ui_print_summary(sim);
     }
 }
@@ -454,19 +394,11 @@ static void ui_load_state_menu(Simulation* sim) {
     char path[MAX_PATH_LENGTH];
     ui_read_string(2, 1, "Wpisz sciezke do pliku ze stanem: ", path, MAX_PATH_LENGTH);
     if (sim_load_state(sim, path)) {
-        attron(COLOR_PAIR(PAIR_GREEN));
-        mvprintw(5, 1, "Udalo sie wczytac stan");
-        attroff(COLOR_PAIR(PAIR_GREEN));
-        refresh();
-        getch();
+        ui_show_message(5, 1, PAIR_GREEN, "Udalo sie wczytac stan");
         ui_run_simulation_loop(sim, false);
     }
     else {
-        attron(COLOR_PAIR(PAIR_RED));
-        mvprintw(5, 1, "Nie udalo sie wczytac stanu");
-        attroff(COLOR_PAIR(PAIR_RED));
-        refresh();
-        getch();
+        ui_show_message(5, 1, PAIR_RED, "Nie udalo sie wczytac stanu");
     }
 
 }
